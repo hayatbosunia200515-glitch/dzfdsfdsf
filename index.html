@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Income Platform Demo</title>
+<style>
+body { font-family: Arial, sans-serif; background:#f4f4f4; margin:0; padding:0; }
+header { background:#007bff; color:#fff; padding:15px; display:flex; justify-content:space-between; align-items:center; }
+header .balance { font-size:18px; }
+header .customer-care a { color:#fff; text-decoration:none; font-weight:bold; background:#28a745; padding:6px 10px; border-radius:5px; }
+.container { padding:20px; max-width:900px; margin:auto; }
+.form-section, .profile, .admin-panel { background:#fff; padding:20px; border-radius:8px; margin-bottom:15px; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+input { padding:8px; margin:5px 0; width:100%; border-radius:5px; border:1px solid #ccc; }
+button { padding:10px 20px; background:#007bff; color:#fff; border:none; border-radius:5px; cursor:pointer; margin-top:10px; }
+button:hover{background:#0056b3;}
+.logout-btn { padding:8px 15px; background:#dc3545; color:#fff; border:none; border-radius:5px; cursor:pointer; }
+.logout-btn:hover { background:#b52a37; }
+.message { margin-top:10px; font-weight:bold; }
+.plan { background:#fff; padding:15px; margin-bottom:15px; border-radius:8px; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+.buy-btn{ display:inline-block; margin-top:10px; padding:10px 20px; background:#28a745; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer; }
+.buy-btn:hover{ background:#218838; }
+</style>
+</head>
+<body>
+
+<header>
+    <div class="balance">💰 Balance: <span id="balance">0</span></div>
+    <div class="customer-care">
+        <a href="https://wa.me/544665555" target="_blank">Customer Care</a>
+        <button id="logoutBtn" class="logout-btn" style="display:none;">Logout</button>
+    </div>
+</header>
+
+<div class="container">
+
+<!-- Auth Section -->
+<div id="auth-section" class="form-section">
+    <h3>Register / Login</h3>
+    <input type="text" id="username" placeholder="নাম">
+    <input type="email" id="email" placeholder="ইমেইল">
+    <input type="password" id="password" placeholder="পাসওয়ার্ড">
+    <button onclick="registerUser()">Register</button>
+    <button onclick="loginUser()">Login</button>
+    <div class="message" id="auth-msg"></div>
+</div>
+
+<!-- Profile Section -->
+<div id="profile-section" class="profile" style="display:none;">
+    <h3>Profile</h3>
+    <p>Name: <span id="profile-name"></span></p>
+    <p>Email: <span id="profile-email"></span></p>
+    <p>User ID: <span id="profile-uid"></span></p>
+</div>
+
+<!-- Admin Panel -->
+<div id="admin-panel" class="admin-panel" style="display:none;">
+    <h3>Admin Panel</h3>
+    <div id="admin-users"></div>
+</div>
+
+</div>
+
+<!-- Firebase v12 Module -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-auth.js";
+import { getFirestore, doc, setDoc, getDoc, collection, getDocs, query, where, updateDoc } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-firestore.js";
+
+const firebaseConfig = {
+    apiKey: "AIzaSyBVHnkFhJ9pcOPI_DUgboKhDQ40h0WqrHs",
+    authDomain: "incomeplatformdemo.firebaseapp.com",
+    projectId: "incomeplatformdemo",
+    storageBucket: "incomeplatformdemo.firebasestorage.app",
+    messagingSenderId: "888690295212",
+    appId: "1:888690295212:web:fe509212417c6fc4a9fa09",
+    measurementId: "G-N43Q39SWSX"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// ===== Helper: Generate Unique 9-digit UID =====
+async function generateUniqueUID() {
+    let uid9;
+    let exists = true;
+    while(exists){
+        uid9 = Math.floor(100000000 + Math.random() * 900000000); // 9-digit
+        const q = query(collection(db,'users'), where('uid9','==',uid9));
+        const snapshot = await getDocs(q);
+        if(snapshot.empty) exists = false;
+    }
+    return uid9;
+}
+
+// ===== Register User =====
+async function registerUser(){
+    const name = document.getElementById('username').value.trim();
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value.trim();
+    const msgDiv = document.getElementById('auth-msg');
+    if(!name || !email || !password){ msgDiv.innerText="সব ফিল্ড পূরণ করুন"; return; }
+
+    try{
+        const userCred = await createUserWithEmailAndPassword(auth, email, password);
+        const uid9 = await generateUniqueUID();
+        await setDoc(doc(db,'users',userCred.user.uid),{
+            name: name,
+            email: email,
+            uid9: uid9,
+            balance: 0,
+            plans: [],
+            role: 'user',
+            planBlocked: false
+        });
+        msgDiv.style.color="green"; msgDiv.innerText="Registration Successful!";
+        loadProfile(userCred.user.uid);
+    } catch(err){
+        msgDiv.style.color="red"; msgDiv.innerText=err.message;
+    }
+}
+
+// ===== Login User =====
+async function loginUser(){
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value.trim();
+    const msgDiv = document.getElementById('auth-msg');
+    try{
+        const userCred = await signInWithEmailAndPassword(auth, email, password);
+        msgDiv.innerText="";
+        loadProfile(userCred.user.uid);
+    } catch(err){
+        msgDiv.style.color="red"; msgDiv.innerText=err.message;
+    }
+}
+
+// ===== Load Profile =====
+async function loadProfile(uid){
+    const docSnap = await getDoc(doc(db,'users',uid));
+    if(docSnap.exists()){
+        const data = docSnap.data();
+        document.getElementById('auth-section').style.display='none';
+        document.getElementById('profile-section').style.display='block';
+        document.getElementById('profile-name').innerText = data.name;
+        document.getElementById('profile-email').innerText = data.email;
+        document.getElementById('profile-uid').innerText = data.uid9;
+        document.getElementById('balance').innerText = data.balance;
+        document.getElementById('logoutBtn').style.display='inline-block';
+
+        // Show Admin Panel if role = admin
+        if(data.role === 'admin'){
+            document.getElementById('admin-panel').style.display='block';
+            renderAdminPanel();
+        }
+    }
+}
+
+// ===== Logout =====
+document.getElementById('logoutBtn').addEventListener('click',async ()=>{
+    await signOut(auth);
+    document.getElementById('auth-section').style.display='block';
+    document.getElementById('profile-section').style.display='none';
+    document.getElementById('admin-panel').style.display='none';
+    document.getElementById('logoutBtn').style.display='none';
+    document.getElementById('balance').innerText = 0;
+});
+
+// ===== Admin Panel: Show All Users =====
+async function renderAdminPanel(){
+    const adminUsersDiv = document.getElementById('admin-users');
+    adminUsersDiv.innerHTML = "<h4>All Users</h4>";
+    const snapshot = await getDocs(collection(db,'users'));
+    snapshot.forEach(docu=>{
+        const data = docu.data();
+        const userDiv = document.createElement('div');
+        userDiv.innerHTML = `
+            <p><strong>${data.name}</strong> | UID: ${data.uid9} | Balance: ${data.balance} Taka | Role: ${data.role}</p>
+            <button onclick="updateBalance('${docu.id}', -100)">-100 Taka</button>
+            <button onclick="updateBalance('${docu.id}', +100)">+100 Taka</button>
+            <button onclick="togglePlan('${docu.id}')">Block/Unblock Plan</button>
+            <hr>
+        `;
+        adminUsersDiv.appendChild(userDiv);
+    });
+}
+
+// ===== Admin: Update Balance =====
+async function updateBalance(uid, amount){
+    const userRef = doc(db,'users',uid);
+    const userSnap = await getDoc(userRef);
+    if(userSnap.exists()){
+        const current = userSnap.data().balance;
+        await updateDoc(userRef, {balance: current + amount});
+        renderAdminPanel();
+        if(auth.currentUser.uid === uid) document.getElementById('balance').innerText = current + amount;
+    }
+}
+
+// ===== Admin: Block/Unblock Plan =====
+async function togglePlan(uid){
+    const userRef = doc(db,'users',uid);
+    const userSnap = await getDoc(userRef);
+    if(userSnap.exists()){
+        const blocked = userSnap.data().planBlocked;
+        await updateDoc(userRef, {planBlocked: !blocked});
+        renderAdminPanel();
+    }
+}
+</script>
+
+</body>
+</html>
